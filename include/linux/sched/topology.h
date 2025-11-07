@@ -152,7 +152,12 @@ struct sched_domain {
 
 	unsigned int span_weight;
 
-	ANDROID_KABI_RESERVE(1);
+	/* More idle_balance() stats, see update_newidle_stats() */
+	ANDROID_KABI_USE(1, struct {
+		u16 newidle_call;	/* < 1024 */
+		u16 newidle_ratio;	/* <= 1024 */
+		u32 newidle_success;
+		});
 	ANDROID_KABI_RESERVE(2);
 
 	/*

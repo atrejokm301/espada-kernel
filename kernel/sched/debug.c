@@ -517,6 +517,7 @@ static __init int sched_init_debug(void)
 	debugfs_create_file("tunable_scaling", 0644, debugfs_sched, NULL, &sched_scaling_fops);
 	debugfs_create_u32("migration_cost_ns", 0644, debugfs_sched, &sysctl_sched_migration_cost);
 	debugfs_create_u32("nr_migrate", 0644, debugfs_sched, &sysctl_sched_nr_migrate);
+	debugfs_create_bool("newidle_random", 0644, debugfs_sched, &sysctl_sched_newidle_random);
 
 	mutex_lock(&sched_domains_mutex);
 	update_sched_domain_debugfs();
@@ -579,6 +580,7 @@ static void register_sd(struct sched_domain *sd, struct dentry *parent)
 	SDM(ulong, 0644, min_interval);
 	SDM(ulong, 0644, max_interval);
 	SDM(u64,   0644, max_newidle_lb_cost);
+	SDM(u16,   0444, newidle_ratio);
 	SDM(u32,   0644, busy_factor);
 	SDM(u32,   0644, imbalance_pct);
 	SDM(u32,   0644, cache_nice_tries);

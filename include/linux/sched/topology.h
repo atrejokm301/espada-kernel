@@ -158,7 +158,7 @@ struct sched_domain {
 		u16 newidle_ratio;	/* <= 1024 */
 		u32 newidle_success;
 		});
-	ANDROID_KABI_RESERVE(2);
+	ANDROID_KABI_USE(2, u64 newidle_stamp);
 
 	/*
 	 * Span of all CPUs in this domain.

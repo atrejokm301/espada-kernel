@@ -131,18 +131,16 @@ static void el0_svc_common(struct pt_regs *regs, int scno, int sc_nr,
 
 	invoke_syscall(regs, scno, sc_nr, syscall_table);
 
+trace_exit:
 	/*
 	 * The tracing status may have changed under our feet, so we have to
-	 * check again. However, if we were tracing entry, then we always trace
-	 * exit regardless, as the old entry assembly did.
+	 * check again. Seccomp and syscall emulation have no work on exit.
 	 */
-	if (!has_syscall_work(flags) && !IS_ENABLED(CONFIG_DEBUG_RSEQ)) {
-		flags = read_thread_flags();
-		if (!has_syscall_work(flags) && !(flags & _TIF_SINGLESTEP))
-			return;
-	}
+	flags = read_thread_flags();
+	if (!IS_ENABLED(CONFIG_DEBUG_RSEQ) &&
+	    likely(!(flags & _TIF_SYSCALL_EXIT_WORK)) && !(flags & _TIF_SINGLESTEP))
+		return;
 
-trace_exit:
 	syscall_trace_exit(regs);
 }
 

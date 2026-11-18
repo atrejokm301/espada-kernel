@@ -21,6 +21,7 @@
 #include <linux/list.h>
 #include <linux/llist.h>
 #include <linux/mm.h>
+#include <linux/mutex.h>
 #include <linux/proc_fs.h>
 #include <linux/sched/cputime.h>
 #include <linux/seq_file.h>
@@ -36,6 +37,10 @@
 DECLARE_HASHTABLE(hash_table, UID_HASH_BITS);
 /* uid_lock[bkt] ensure consistency of hash_table[bkt] */
 spinlock_t uid_lock[UID_HASH_NUMS];
+/* Serializes work_usw drains across kworker and procfs readers/writers. */
+static DEFINE_MUTEX(usw_lock);
+/* Source of unique uid_entry IDs, so a re-registered UID is never mistaken. */
+static atomic64_t uid_entry_ids = ATOMIC64_INIT(0);
 
 #define for_each_bkt(bkt) \
 	for (bkt = 0; bkt < HASH_SIZE(hash_table); bkt++)
@@ -92,6 +97,10 @@ struct uid_entry {
 	u64 utime;
 	u64 stime;
 	int state;
+	/* Unique per registration; never reused across remove/re-register. */
+	u64 id;
+	/* Bumped under uid_lock on every task exit charged to this entry. */
+	u32 exit_gen;
 	struct io_stats io[UID_STATE_SIZE];
 	struct hlist_node hash;
 
@@ -203,6 +212,7 @@ static struct uid_entry *find_or_register_uid(uid_t uid)
 		return NULL;
 
 	uid_entry->uid = uid;
+	uid_entry->id = atomic64_inc_return(&uid_entry_ids);
 	hash_add(hash_table, &uid_entry->hash, uid);
 
 	return uid_entry;
@@ -492,13 +502,23 @@ struct update_stats_work {
 
 static LLIST_HEAD(work_usw);
 
-static void update_stats_workfn(struct work_struct *work)
+/*
+ * Apply exits deferred to work_usw, waiting for any drain in flight.
+ *
+ * The xchg() in llist_del_all() is a full barrier, ordering a caller's
+ * preceding task walk before the drain. An exiting task is queued by
+ * llist_add() before release_task() unhashes it, so a task such a walk
+ * missed because it was already unhashed is applied here. Exits applied
+ * directly under uid_lock bump exit_gen instead.
+ */
+static void sync_work_usw(void)
 {
 	struct update_stats_work *usw, *t;
 	struct uid_entry *uid_entry;
 	struct task_entry *task_entry __maybe_unused;
 	struct llist_node *node;
 
+	mutex_lock(&usw_lock);
 	node = llist_del_all(&work_usw);
 	llist_for_each_entry_safe(usw, t, node, node) {
 		lock_uid(usw->uid);
@@ -508,6 +528,7 @@ static void update_stats_workfn(struct work_struct *work)
 
 		uid_entry->utime += usw->utime;
 		uid_entry->stime += usw->stime;
+		uid_entry->exit_gen++;
 		UPDATE_ANDROID_OEM_DATA(OEM_DATA_PTR(uid_entry),
 					OEM_DATA_PTR(usw), NULL, 0);
 
@@ -516,7 +537,12 @@ next:
 		unlock_uid(usw->uid);
 		kfree(usw);
 	}
+	mutex_unlock(&usw_lock);
+}
 
+static void update_stats_workfn(struct work_struct *work)
+{
+	sync_work_usw();
 }
 static DECLARE_WORK(update_stats_work, update_stats_workfn);
 
@@ -562,6 +588,7 @@ static void uid_process_exit(void *data, struct task_struct *task)
 	task_cputime_adjusted(task, &utime, &stime);
 	uid_entry->utime += utime;
 	uid_entry->stime += stime;
+	uid_entry->exit_gen++;
 	UPDATE_ANDROID_OEM_DATA(OEM_DATA_PTR(uid_entry), NULL, task, 2);
 
 	add_uid_io_stats(uid_entry, task, UID_STATE_DEAD_TASKS);

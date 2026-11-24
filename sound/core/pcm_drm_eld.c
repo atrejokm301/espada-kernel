@@ -10,6 +10,12 @@
 #include <sound/pcm.h>
 #include <sound/pcm_drm_eld.h>
 
+/*
+ * ANDROID: KABI: 6.12.119 68273cb3c8e1 makes sound/pcm.h include sound/core.h,
+ * so struct snd_card is now defined here. Keep it unexpanded as before.
+ */
+ANDROID_KABI_DECLONLY(snd_card);
+
 #define SAD0_CHANNELS_MASK	GENMASK(2, 0) /* max number of channels - 1 */
 #define SAD0_FORMAT_MASK	GENMASK(6, 3) /* audio format */
 

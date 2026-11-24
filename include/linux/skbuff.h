@@ -482,6 +482,12 @@ enum {
 	/* generate hardware time stamp based on cycles if supported */
 	SKBTX_HW_TSTAMP_USE_CYCLES = 1 << 3,
 
+	/*
+	 * ANDROID: KABI: kept after 6.12.119 a334805f9452. Google's mac80211
+	 * in vendor_dlkm still tests it for SO_WIFI_STATUS sockets.
+	 */
+	SKBTX_WIFI_STATUS = 1 << 4,
+
 	/* determine hardware time stamp based on time or cycles */
 	SKBTX_HW_TSTAMP_NETDEV = 1 << 5,
 
@@ -1018,6 +1024,13 @@ struct sk_buff {
 	__u16			tc_index;	/* traffic control index */
 #endif
 
+	/*
+	 * ANDROID: KABI: 6.12.119 50248053f55f moves this out of the headers
+	 * group. It stays here and __copy_skb_header() keeps the value of the
+	 * new skb instead.
+	 */
+	u16			alloc_cpu;
+
 	union {
 		__wsum		csum;
 		struct {
@@ -1072,8 +1085,6 @@ struct sk_buff {
 	ANDROID_KABI_RESERVE(2);
 
 	); /* end headers group */
-
-	u16			alloc_cpu;
 
 	/* These elements must be at the end, see alloc_skb() for details.  */
 	sk_buff_data_t		tail;

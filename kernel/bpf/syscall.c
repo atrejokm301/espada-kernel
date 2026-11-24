@@ -3709,7 +3709,12 @@ static int bpf_perf_link_fill_uprobe(const struct perf_event *event,
 	info->perf_event.uprobe.name_len = ulen;
 	info->perf_event.uprobe.offset = offset;
 	info->perf_event.uprobe.cookie = event->bpf_cookie;
-	info->perf_event.uprobe.ref_ctr_offset = ref_ctr_offset;
+	/*
+	 * ANDROID: KABI: 6.12.119 7f1d8faf8932 also reports ref_ctr_offset
+	 * here. struct bpf_link_info is reached from bpf_trace_run*(), which
+	 * every vendor module with tracepoints imports, so the uapi member is
+	 * left out. show_fdinfo still prints it.
+	 */
 	return 0;
 }
 

@@ -1579,10 +1579,16 @@ struct bpf_prog_aux {
 	union {
 		struct work_struct work;
 		struct rcu_head	rcu;
-		struct rcu_work rwork;
 	};
 	ANDROID_KABI_RESERVE(1);
+	/*
+	 * ANDROID: KABI: 6.12.119 bb21e91536ab puts this in the union above,
+	 * which it would grow. Hidden at the end instead, the struct is only
+	 * allocated by kernel/bpf/core.c, so the hashed size stays.
+	 */
+	ANDROID_KABI_IGNORE(1, struct rcu_work rwork);
 };
+ANDROID_KABI_BYTE_SIZE(bpf_prog_aux, 1184);
 
 struct bpf_prog {
 	u16			pages;		/* Number of allocated pages */

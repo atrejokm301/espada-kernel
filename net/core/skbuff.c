@@ -1536,6 +1536,8 @@ EXPORT_SYMBOL(napi_consume_skb);
 
 static void __copy_skb_header(struct sk_buff *new, const struct sk_buff *old)
 {
+	u16 alloc_cpu = new->alloc_cpu;
+
 	new->tstamp		= old->tstamp;
 	/* We do not copy old->sk */
 	new->dev		= old->dev;
@@ -1550,6 +1552,9 @@ static void __copy_skb_header(struct sk_buff *new, const struct sk_buff *old)
 	new->queue_mapping = old->queue_mapping;
 
 	memcpy(&new->headers, &old->headers, sizeof(new->headers));
+	/* ANDROID: KABI: alloc_cpu is in the headers group, see skbuff.h */
+	new->alloc_cpu = alloc_cpu;
+	CHECK_SKB_FIELD(alloc_cpu);
 	CHECK_SKB_FIELD(protocol);
 	CHECK_SKB_FIELD(csum);
 	CHECK_SKB_FIELD(hash);

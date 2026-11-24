@@ -2746,6 +2746,9 @@ static inline void _sock_tx_timestamp(struct sock *sk, __u16 tsflags,
 		    tsflags & SOF_TIMESTAMPING_TX_RECORD_MASK)
 			*tskey = atomic_inc_return(&sk->sk_tskey) - 1;
 	}
+	/* ANDROID: KABI: see SKBTX_WIFI_STATUS */
+	if (unlikely(sock_flag(sk, SOCK_WIFI_STATUS)))
+		*tx_flags |= SKBTX_WIFI_STATUS;
 }
 
 static inline void sock_tx_timestamp(struct sock *sk, __u16 tsflags,

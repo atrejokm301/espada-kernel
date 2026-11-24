@@ -6,6 +6,7 @@
 #include <linux/completion.h>
 #include <linux/in6.h>
 #include <linux/rbtree_types.h>
+#include <linux/android_kabi.h>
 #include <linux/refcount.h>
 #include <net/dropreason-core.h>
 
@@ -101,7 +102,11 @@ struct inet_frag_queue {
 	u8			tstamp_type;
 	__u8			flags;
 	u16			max_size;
-	unsigned int		truesize;
+	/*
+	 * ANDROID: KABI: added by 6.12.119 4d820b22f2ed. It sits in the hole
+	 * before fqdir, so no offset or the size changes.
+	 */
+	ANDROID_KABI_IGNORE(1, unsigned int truesize);
 	struct fqdir		*fqdir;
 	struct rcu_head		rcu;
 };

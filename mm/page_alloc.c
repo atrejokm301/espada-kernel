@@ -3331,14 +3331,18 @@ struct page *__rmqueue_pcplist(struct zone *zone, unsigned int order,
 {
 
 	if (cma_redirect_restricted() && alloc_flags & ALLOC_CMA) {
-		struct page *page;
+		struct list_head *cma_list;
+		struct page *page = NULL;
 		int cma_migratetype;
 
 		/* Use CMA pcp list */
 		cma_migratetype = get_cma_migrate_type();
-		list = &pcp->lists[order_to_pindex(cma_migratetype, order)];
-		page = ___rmqueue_pcplist(zone, order, cma_migratetype,
-					  alloc_flags, pcp, list);
+		cma_list = &pcp->lists[order_to_pindex(cma_migratetype, order)];
+		/* An empty list and no free CMA page: do not take zone->lock */
+		if (!list_empty(cma_list) ||
+		    zone_page_state(zone, NR_FREE_CMA_PAGES))
+			page = ___rmqueue_pcplist(zone, order, cma_migratetype,
+						  alloc_flags, pcp, cma_list);
 		if (page)
 			return page;
 	}

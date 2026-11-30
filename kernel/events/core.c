@@ -1191,9 +1191,18 @@ static int perf_mux_hrtimer_restart(struct perf_cpu_pmu_context *cpc)
 	return 0;
 }
 
+/*
+ * ANDROID: KABI: pmu->cpu_pmu_context keeps the type it has in the KMI. It
+ * holds a pointer to the context for every CPU.
+ */
+static __always_inline struct perf_cpu_pmu_context * __percpu *pmu_cpcs(struct pmu *pmu)
+{
+	return (struct perf_cpu_pmu_context * __percpu *)pmu->cpu_pmu_context;
+}
+
 static __always_inline struct perf_cpu_pmu_context *this_cpc(struct pmu *pmu)
 {
-	return *this_cpu_ptr(pmu->cpu_pmu_context);
+	return *this_cpu_ptr(pmu_cpcs(pmu));
 }
 
 static int perf_mux_hrtimer_interval_ipi(void *arg)
@@ -5016,7 +5025,7 @@ find_get_pmu_context(struct pmu *pmu, struct perf_event_context *ctx,
 		 */
 		struct perf_cpu_pmu_context *cpc;
 
-		cpc = *per_cpu_ptr(pmu->cpu_pmu_context, event->cpu);
+		cpc = *per_cpu_ptr(pmu_cpcs(pmu), event->cpu);
 		epc = &cpc->epc;
 		raw_spin_lock_irq(&ctx->lock);
 		if (!epc->ctx) {
@@ -11900,7 +11909,7 @@ static void perf_pmu_free(struct pmu *pmu)
 		for_each_possible_cpu(cpu) {
 			struct perf_cpu_pmu_context *cpc;
 
-			cpc = *per_cpu_ptr(pmu->cpu_pmu_context, cpu);
+			cpc = *per_cpu_ptr(pmu_cpcs(pmu), cpu);
 			if (!cpc)
 				continue;
 			if (cpc->epc.embedded) {
@@ -11916,11 +11925,12 @@ static void perf_pmu_free(struct pmu *pmu)
 
 DEFINE_FREE(pmu_unregister, struct pmu *, if (_T) perf_pmu_free(_T))
 
-int perf_pmu_register(struct pmu *_pmu, const char *name, int type)
+int perf_pmu_register(struct pmu *pmu, const char *name, int type)
 {
 	int cpu, max = PERF_TYPE_MAX;
 
-	struct pmu *pmu __free(pmu_unregister) = _pmu;
+	/* ANDROID: KABI: the parameter name is part of the symbol version */
+	struct pmu *_pmu __free(pmu_unregister) = pmu;
 	guard(mutex)(&pmus_lock);
 
 	if (WARN_ONCE(!name, "Can not register anonymous pmu.\n"))
@@ -11950,7 +11960,7 @@ int perf_pmu_register(struct pmu *_pmu, const char *name, int type)
 			return ret;
 	}
 
-	pmu->cpu_pmu_context = alloc_percpu(struct perf_cpu_pmu_context *);
+	pmu->cpu_pmu_context = (void __percpu *)alloc_percpu(struct perf_cpu_pmu_context *);
 	if (!pmu->cpu_pmu_context)
 		return -ENOMEM;
 
@@ -11963,7 +11973,7 @@ int perf_pmu_register(struct pmu *_pmu, const char *name, int type)
 		if (!cpc)
 			return -ENOMEM;
 
-		*per_cpu_ptr(pmu->cpu_pmu_context, cpu) = cpc;
+		*per_cpu_ptr(pmu_cpcs(pmu), cpu) = cpc;
 		__perf_init_event_pmu_context(&cpc->epc, pmu);
 		__perf_mux_hrtimer_init(cpc, cpu);
 	}
@@ -12004,7 +12014,7 @@ int perf_pmu_register(struct pmu *_pmu, const char *name, int type)
 	list_add_rcu(&pmu->entry, &pmus);
 
 	take_idr_id(pmu_type);
-	_pmu = no_free_ptr(pmu); // let it rip
+	retain_and_null_ptr(_pmu); // let it rip
 	return 0;
 }
 EXPORT_SYMBOL_GPL(perf_pmu_register);

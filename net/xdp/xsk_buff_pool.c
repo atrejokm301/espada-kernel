@@ -34,6 +34,21 @@ void xp_del_xsk(struct xsk_buff_pool *pool, struct xdp_sock *xs)
 	spin_unlock_irqrestore(&pool->xsk_tx_list_lock, flags);
 }
 
+/*
+ * ANDROID: KABI: struct xsk_buff_pool is in the KMI and has no room for
+ * dev_node, so it is allocated in front of the pool.
+ */
+struct xsk_buff_pool_ext {
+	/* Assigned pools, including deferred releases; RTNL protected. */
+	struct hlist_node dev_node;
+	struct xsk_buff_pool pool;
+};
+
+static struct xsk_buff_pool_ext *xp_ext(struct xsk_buff_pool *pool)
+{
+	return container_of(pool, struct xsk_buff_pool_ext, pool);
+}
+
 void xp_destroy(struct xsk_buff_pool *pool)
 {
 	if (!pool)
@@ -41,7 +56,7 @@ void xp_destroy(struct xsk_buff_pool *pool)
 
 	kvfree(pool->tx_descs);
 	kvfree(pool->heads);
-	kvfree(pool);
+	kvfree(xp_ext(pool));
 }
 
 int xp_alloc_tx_descs(struct xsk_buff_pool *pool, struct xdp_sock *xs,
@@ -61,14 +76,16 @@ struct xsk_buff_pool *xp_create_and_assign_umem(struct xdp_sock *xs,
 						u32 max_segs)
 {
 	bool unaligned = umem->flags & XDP_UMEM_UNALIGNED_CHUNK_FLAG;
+	struct xsk_buff_pool_ext *ext;
 	struct xsk_buff_pool *pool;
 	struct xdp_buff_xsk *xskb;
 	u32 i, entries;
 
 	entries = unaligned ? umem->chunks : 0;
-	pool = kvzalloc(struct_size(pool, free_heads, entries),	GFP_KERNEL);
-	if (!pool)
-		goto out;
+	ext = kvzalloc(struct_size(ext, pool.free_heads, entries), GFP_KERNEL);
+	if (!ext)
+		return NULL;
+	pool = &ext->pool;
 
 	pool->heads = kvcalloc(umem->chunks, sizeof(*pool->heads), GFP_KERNEL);
 	if (!pool->heads)
@@ -211,7 +228,7 @@ int xp_assign_dev(struct xsk_buff_pool *pool,
 	 * Socket removal precedes the final pool put. Keep the pool visible to
 	 * NETDEV_UNREGISTER even while release work is waiting for process thaw.
 	 */
-	hlist_add_head(&pool->dev_node, &netdev->xsk_pools);
+	hlist_add_head(&xp_ext(pool)->dev_node, &netdev->xsk_pools);
 
 	if (force_copy)
 		/* For copy-mode, we are done. */
@@ -272,7 +289,7 @@ err_unreg_pool:
 	if (err) {
 		pool->umem->flags = umem_flags;
 		xsk_clear_pool_at_qid(netdev, queue_id);
-		hlist_del(&pool->dev_node);
+		hlist_del(&xp_ext(pool)->dev_node);
 		pool->netdev = NULL;
 		dev_put(netdev);
 	}
@@ -307,7 +324,7 @@ static void __xp_clear_dev(struct xsk_buff_pool *pool)
 	ASSERT_RTNL();
 	xp_disable_drv_zc(pool);
 	xsk_clear_pool_at_qid(netdev, pool->queue_id);
-	hlist_del(&pool->dev_node);
+	hlist_del(&xp_ext(pool)->dev_node);
 	pool->netdev = NULL;
 	dev_put(netdev);
 }
@@ -324,11 +341,11 @@ void xp_clear_dev(struct xsk_buff_pool *pool)
 
 void xp_clear_dev_all(struct net_device *dev)
 {
-	struct xsk_buff_pool *pool;
+	struct xsk_buff_pool_ext *ext;
 	struct hlist_node *next;
 
-	hlist_for_each_entry_safe(pool, next, &dev->xsk_pools, dev_node)
-		__xp_clear_dev(pool);
+	hlist_for_each_entry_safe(ext, next, &dev->xsk_pools, dev_node)
+		__xp_clear_dev(&ext->pool);
 }
 
 static void xp_release_deferred(struct work_struct *work)

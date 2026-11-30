@@ -2407,11 +2407,6 @@ struct net_device {
 	/* protected by rtnl_lock */
 	struct bpf_xdp_entity	xdp_state[__MAX_XDP_MODE];
 
-#ifdef CONFIG_XDP_SOCKETS
-	/** @xsk_pools: assigned AF_XDP pools, RTNL protected */
-	struct hlist_head	xsk_pools;
-#endif
-
 	u8 dev_addr_shadow[MAX_ADDR_LEN];
 	netdevice_tracker	linkwatch_dev_tracker;
 	netdevice_tracker	watchdog_dev_tracker;
@@ -2431,7 +2426,8 @@ struct net_device {
 	/** @irq_moder: dim parameters used if IS_ENABLED(CONFIG_DIMLIB). */
 	struct dim_irq_moder	*irq_moder;
 
-	ANDROID_KABI_RESERVE(1);
+	/** @xsk_pools: assigned AF_XDP pools, RTNL protected */
+	ANDROID_KABI_USE(1, struct hlist_head xsk_pools);
 	ANDROID_KABI_RESERVE(2);
 	ANDROID_KABI_RESERVE(3);
 	ANDROID_KABI_RESERVE(4);

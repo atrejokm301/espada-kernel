@@ -45,6 +45,7 @@
 #include <linux/slab.h>
 #include <linux/maple_tree.h>
 #include <linux/rw_hint.h>
+#include <linux/android_kabi.h>
 
 #include <asm/byteorder.h>
 #include <uapi/linux/fs.h>
@@ -1470,8 +1471,9 @@ struct super_block {
 	/*
 	 * Number of in-flight inode wb switches for this sb.  Drained by
 	 * cgroup_writeback_umount() before tear-down.
+	 * ANDROID: KABI: in the tail padding.
 	 */
-	atomic_t		s_isw_nr_in_flight;
+	ANDROID_KABI_IGNORE(1, atomic_t s_isw_nr_in_flight);
 #endif
 } __randomize_layout;
 

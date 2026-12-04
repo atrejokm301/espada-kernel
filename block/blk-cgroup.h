@@ -77,11 +77,19 @@ struct blkcg_gq {
 #ifdef CONFIG_BLK_CGROUP_PUNT_BIO
 	spinlock_t			async_bio_lock;
 	struct bio_list			async_bios;
-#endif
+	struct work_struct		async_bio_work;
+	struct work_struct		free_work;
+#else
+	/*
+	 * ANDROID: KABI: 6.12.119 e01205c30385 splits this union. That only
+	 * matters with CONFIG_BLK_CGROUP_PUNT_BIO, which GKI does not set, so
+	 * the union stays as it was for it.
+	 */
 	union {
 		struct work_struct	async_bio_work;
 		struct work_struct	free_work;
 	};
+#endif
 
 	atomic_t			use_delay;
 	atomic64_t			delay_nsec;

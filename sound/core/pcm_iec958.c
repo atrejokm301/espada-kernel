@@ -9,6 +9,12 @@
 #include <sound/pcm_params.h>
 #include <sound/pcm_iec958.h>
 
+/*
+ * ANDROID: KABI: 6.12.119 68273cb3c8e1 makes sound/pcm.h include sound/core.h,
+ * so struct snd_card is now defined here. Keep it unexpanded as before.
+ */
+ANDROID_KABI_DECLONLY(snd_card);
+
 /**
  * snd_pcm_create_iec958_consumer_default - create default consumer format IEC958 channel status
  * @cs: channel status buffer, at least four bytes

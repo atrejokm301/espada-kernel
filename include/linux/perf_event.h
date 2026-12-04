@@ -62,6 +62,7 @@ struct perf_guest_info_callbacks {
 #include <linux/security.h>
 #include <linux/static_call.h>
 #include <linux/lockdep.h>
+#include <linux/android_kabi.h>
 #include <asm/local.h>
 
 struct perf_callchain_entry {
@@ -344,6 +345,10 @@ struct pmu {
 	 */
 	unsigned int			scope;
 
+	/*
+	 * ANDROID: KABI: pmu_disable_count is unused since 6.12.120, and
+	 * cpu_pmu_context points to per-CPU pointers, see pmu_cpcs().
+	 */
 	int __percpu			*pmu_disable_count;
 	struct perf_cpu_pmu_context __percpu *cpu_pmu_context;
 	atomic_t			exclusive_cnt; /* < 0: cpu; > 0: tsk */
@@ -923,7 +928,7 @@ struct perf_event_pmu_context {
 	struct list_head		pinned_active;
 	struct list_head		flexible_active;
 
-	/* Used to avoid freeing per-cpu perf_event_pmu_context */
+	/* Used to identify the per-cpu perf_event_pmu_context */
 	unsigned int			embedded : 1;
 
 	unsigned int			nr_events;
@@ -1036,6 +1041,8 @@ struct perf_cpu_pmu_context {
 	struct hrtimer			hrtimer;
 	ktime_t				hrtimer_interval;
 	unsigned int			hrtimer_active;
+	/* ANDROID: KABI: in the tail padding */
+	ANDROID_KABI_IGNORE(1, int pmu_disable_count);
 };
 
 /**

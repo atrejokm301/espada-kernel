@@ -8,6 +8,7 @@
  *                   Abramo Bagnara <abramo@alsa-project.org>
  */
 
+#include <sound/core.h>
 #include <sound/asound.h>
 #include <sound/memalloc.h>
 #include <sound/minors.h>
@@ -456,7 +457,15 @@ struct snd_pcm_runtime {
 
 	ANDROID_KABI_RESERVE(1);
 	ANDROID_KABI_RESERVE(2);
+
+	/*
+	 * ANDROID: KABI: added by 6.12.119 68273cb3c8e1 after tsleep. Moved
+	 * to the end and hidden, the struct is allocated by sound/core/pcm.c
+	 * only, so the hashed size stays.
+	 */
+	ANDROID_KABI_IGNORE(1, struct snd_refcount refcnt);
 };
+ANDROID_KABI_BYTE_SIZE(snd_pcm_runtime, 840);
 
 struct snd_pcm_group {		/* keep linked substreams */
 	spinlock_t lock;

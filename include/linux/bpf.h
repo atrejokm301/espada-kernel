@@ -1512,10 +1512,13 @@ struct bpf_prog_aux {
 	bool xdp_has_frags;
 	bool exception_cb;
 	bool exception_boundary;
-	bool is_extended; /* true if extended by freplace program */
+	bool is_extended; /* ANDROID: KABI: unused, see freplace_link_cnt */
 	bool changes_pkt_data;
+	/* ANDROID: KABI: in the hole before prog_array_member_cnt */
+	ANDROID_KABI_IGNORE(2, bool sleepable_async_cb); /* has a bpf_wq or bpf_task_work callback */
+	ANDROID_KABI_IGNORE(3, u16 freplace_link_cnt); /* counts freplace links extending this prog */
 	u64 prog_array_member_cnt; /* counts how many times as member of prog_array */
-	struct mutex ext_mutex; /* mutex for is_extended and prog_array_member_cnt */
+	struct mutex ext_mutex; /* mutex for freplace_link_cnt and prog_array_member_cnt */
 	struct bpf_arena *arena;
 	/* BTF_KIND_FUNC_PROTO for valid attach_btf_id */
 	const struct btf_type *attach_func_proto;
@@ -1581,7 +1584,14 @@ struct bpf_prog_aux {
 		struct rcu_head	rcu;
 	};
 	ANDROID_KABI_RESERVE(1);
+	/*
+	 * ANDROID: KABI: 6.12.119 bb21e91536ab puts this in the union above,
+	 * which it would grow. Hidden at the end instead, the struct is only
+	 * allocated by kernel/bpf/core.c, so the hashed size stays.
+	 */
+	ANDROID_KABI_IGNORE(1, struct rcu_work rwork);
 };
+ANDROID_KABI_BYTE_SIZE(bpf_prog_aux, 1184);
 
 struct bpf_prog {
 	u16			pages;		/* Number of allocated pages */
@@ -1618,6 +1628,15 @@ struct bpf_prog {
 		DECLARE_FLEX_ARRAY(struct bpf_insn, insnsi);
 	};
 };
+
+/*
+ * Does the program, or a callback of it, run under RCU Tasks Trace protection
+ * only, outside of any RCU read side critical section?
+ */
+static inline bool bpf_prog_runs_sleepable(const struct bpf_prog *prog)
+{
+	return prog->sleepable || prog->aux->sleepable_async_cb;
+}
 
 struct bpf_array_aux {
 	/* Programs with direct jumps into programs part of this array. */
@@ -2486,7 +2505,8 @@ typedef const struct bpf_func_proto *
 			     const struct bpf_prog *prog);
 
 enum bpf_iter_feature {
-	BPF_ITER_RESCHED	= BIT(0),
+	BPF_ITER_RESCHED	= BIT(0),	/* may cond_resched() between objects */
+	BPF_ITER_NOSLEEP	= BIT(1),	/* ->show() can't run sleepable progs */
 };
 
 #define BPF_ITER_CTX_ARG_MAX 2
@@ -3059,6 +3079,7 @@ int bpf_dev_bound_kfunc_check(struct bpf_verifier_log *log,
 void *bpf_dev_bound_resolve_kfunc(struct bpf_prog *prog, u32 func_id);
 int bpf_prog_dev_bound_init(struct bpf_prog *prog, union bpf_attr *attr);
 int bpf_prog_dev_bound_inherit(struct bpf_prog *new_prog, struct bpf_prog *old_prog);
+void bpf_prog_dev_bound_moved(struct bpf_prog *prog);
 void bpf_dev_bound_netdev_unregister(struct net_device *dev);
 
 static inline bool bpf_prog_is_dev_bound(const struct bpf_prog_aux *aux)
@@ -3118,6 +3139,10 @@ static inline int bpf_prog_dev_bound_inherit(struct bpf_prog *new_prog,
 					     struct bpf_prog *old_prog)
 {
 	return -EOPNOTSUPP;
+}
+
+static inline void bpf_prog_dev_bound_moved(struct bpf_prog *prog)
+{
 }
 
 static inline void bpf_dev_bound_netdev_unregister(struct net_device *dev)

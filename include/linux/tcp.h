@@ -172,7 +172,12 @@ struct tcp_request_sock {
 	u8				ao_rcv_next;
 	bool				used_tcp_ao;
 #endif
+#if IS_ENABLED(CONFIG_IPV6)
+	ANDROID_KABI_IGNORE(1, __be32 syn_flowlabel);
+#endif
 };
+/* ANDROID: KABI: only tcp allocates it, through rsk_prot */
+ANDROID_KABI_BYTE_SIZE(tcp_request_sock, 304);
 
 static inline struct tcp_request_sock *tcp_rsk(const struct request_sock *req)
 {

@@ -517,6 +517,11 @@ enum hctx_type {
  * @tag_list_lock: Serializes tag_list accesses.
  * @tag_list:	   List of the request queues that use this tag set. See also
  *		   request_queue.tag_set_list.
+ * @quiesce_lock:  Serializes blk_mq_[un]quiesce_tagset() against each other
+ *		   and against a request queue being added to or removed from
+ *		   @tag_list.
+ * @quiesce_depth: How often blk_mq_quiesce_tagset() has been called without
+ *		   blk_mq_unquiesce_tagset().
  * @srcu:	   Use as lock when type of the request queue is blocking
  *		   (BLK_MQ_F_BLOCKING).
  */
@@ -541,7 +546,8 @@ struct blk_mq_tag_set {
 	struct list_head	tag_list;
 	struct srcu_struct	*srcu;
 
-	ANDROID_KABI_RESERVE(1);
+	/* ANDROID: KABI: added by 6.12.119 6a845ca6db13 after tag_list */
+	ANDROID_KABI_USE2(1, spinlock_t quiesce_lock, unsigned int quiesce_depth);
 };
 
 /**

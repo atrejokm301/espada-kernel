@@ -3447,6 +3447,8 @@ static int folio_update_gen(struct folio *folio, int gen, const vm_flags_t vm_fl
 
 		new_flags = old_flags & ~(LRU_GEN_MASK | LRU_REFS_FLAGS);
 		new_flags |= ((gen + 1UL) << LRU_GEN_PGOFF) | BIT(PG_workingset);
+		if (new_flags == old_flags)
+			break;
 	} while (!try_cmpxchg(&folio->flags, &old_flags, new_flags));
 
 	return ((old_flags & LRU_GEN_MASK) >> LRU_GEN_PGOFF) - 1;
@@ -4732,7 +4734,7 @@ bool isolate_folio(struct lruvec *lruvec, struct folio *folio, struct scan_contr
 	}
 
 	/* see the comment on LRU_REFS_FLAGS */
-	if (!folio_test_referenced(folio))
+	if (!folio_test_referenced(folio) && (READ_ONCE(folio->flags) & LRU_REFS_MASK))
 		set_mask_bits(&folio->flags, LRU_REFS_MASK, 0);
 
 	/* for shrink_folio_list() */

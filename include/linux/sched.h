@@ -1050,7 +1050,8 @@ struct task_struct {
 	/* delay due to memory thrashing */
 	unsigned                        in_thrashing:1;
 #endif
-	unsigned			in_nf_duplicate:1;
+	/* ANDROID: KABI: in the 4-byte hole before atomic_flags */
+	ANDROID_KABI_IGNORE(1, bool in_nf_duplicate);
 #ifdef CONFIG_PREEMPT_RT
 	struct netdev_xmit		net_xmit;
 #endif

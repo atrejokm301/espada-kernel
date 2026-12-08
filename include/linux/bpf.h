@@ -1602,9 +1602,8 @@ ANDROID_KABI_BYTE_SIZE(bpf_prog_aux, 1184);
 
 struct bpf_prog {
 	u16			pages;		/* Number of allocated pages */
-	u32			jited:1,	/* Is our filter JIT'ed? */
+	u16			jited:1,	/* Is our filter JIT'ed? */
 				jit_requested:1,/* archs need to JIT the prog */
-				jit_required:1, /* program strictly requires JIT compiler */
 				gpl_compatible:1, /* Is filter GPL compatible? */
 				cb_access:1,	/* Is control block accessed? */
 				dst_needed:1,	/* Do we need dst entry? */
@@ -1623,6 +1622,8 @@ struct bpf_prog {
 	u32			len;		/* Number of filter blocks */
 	u32			jited_len;	/* Size of jited insns in bytes */
 	u8			tag[BPF_TAG_SIZE];
+	/* ANDROID: KABI: in the 4-byte hole before stats */
+	ANDROID_KABI_IGNORE(1, bool jit_required); /* program strictly requires JIT compiler */
 	struct bpf_prog_stats __percpu *stats;
 	int __percpu		*active;
 	unsigned int		(*bpf_func)(const void *ctx,

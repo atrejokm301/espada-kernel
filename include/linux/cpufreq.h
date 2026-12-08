@@ -20,6 +20,7 @@
 #include <linux/spinlock.h>
 #include <linux/sysfs.h>
 #include <linux/minmax.h>
+#include <linux/android_kabi.h>
 
 /*********************************************************************
  *                        CPUFREQ INTERFACE                          *
@@ -147,14 +148,9 @@ struct cpufreq_policy {
 	/* Per policy boost enabled flag. */
 	bool			boost_enabled;
 
-	/* Per policy boost supported flag. */
-	bool			boost_supported;
-
-	/* Pending policy->min/max update for the driver */
-	bool			update_limits;
-
-	/* The policy has been suspended. */
-	bool			suspended;
+	/* ANDROID: KABI: in the 2-byte hole before cached_target_freq */
+	ANDROID_KABI_IGNORE(1, bool boost_supported);
+	ANDROID_KABI_IGNORE(2, bool update_limits);
 
 	 /* Cached frequency lookup from cpufreq_driver_resolve_freq. */
 	unsigned int cached_target_freq;
@@ -162,6 +158,8 @@ struct cpufreq_policy {
 
 	/* Synchronization for frequency transitions */
 	bool			transition_ongoing; /* Tracks transition status */
+	/* ANDROID: KABI: in the 3-byte hole before transition_lock */
+	ANDROID_KABI_IGNORE(3, bool suspended);
 	spinlock_t		transition_lock;
 	wait_queue_head_t	transition_wait;
 	struct task_struct	*transition_task; /* Task which is doing the transition */

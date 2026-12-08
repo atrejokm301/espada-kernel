@@ -11,6 +11,7 @@
 #include <linux/list.h>
 #include <linux/sysctl.h>
 #include <linux/uidgid.h>
+#include <linux/android_kabi.h>
 
 #include <net/flow.h>
 #include <net/netns/core.h>
@@ -68,7 +69,6 @@ struct net {
 	spinlock_t		rules_mod_lock;
 
 	unsigned int		dev_base_seq;	/* protected by rtnl_mutex */
-	atomic_t		dev_unreg_pending; /* devices in netdev_run_todo() */
 	u32			ifindex;
 
 	spinlock_t		nsid_lock;
@@ -118,6 +118,8 @@ struct net {
 	 * it is critical that it is on a read_mostly cache line.
 	 */
 	u32			hash_mix;
+	/* ANDROID: KABI: in the 4-byte hole before loopback_dev */
+	ANDROID_KABI_IGNORE(1, atomic_t dev_unreg_pending); /* devices in netdev_run_todo() */
 
 	struct net_device       *loopback_dev;          /* The loopback */
 

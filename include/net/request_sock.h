@@ -44,12 +44,23 @@ struct request_sock_ops {
 int inet_rtx_syn_ack(const struct sock *parent, struct request_sock *req);
 
 struct saved_syn {
-	struct rcu_head rcu;
 	u32 mac_hdrlen;
 	u32 network_hdrlen;
 	u32 tcp_hdrlen;
 	u8 data[];
 };
+
+/* ANDROID: KABI: keep rcu_head in front of saved_syn (flexible array). */
+struct saved_syn_rcu {
+	struct rcu_head rcu;
+	struct saved_syn syn;
+};
+
+static inline void saved_syn_free_rcu(struct saved_syn *syn)
+{
+	if (syn)
+		kfree_rcu(container_of(syn, struct saved_syn_rcu, syn), rcu);
+}
 
 /* struct request_sock - mini sock to represent a connection request
  */

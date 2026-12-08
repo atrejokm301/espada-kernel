@@ -972,7 +972,7 @@ void __reqsk_free(struct request_sock *req)
 	req->rsk_ops->destructor(req);
 	if (req->rsk_listener)
 		sock_put(req->rsk_listener);
-	kfree_rcu(unrcu_pointer(req->saved_syn), rcu);
+	saved_syn_free_rcu(unrcu_pointer(req->saved_syn));
 	kmem_cache_free(req->rsk_ops->slab, req);
 }
 EXPORT_SYMBOL_GPL(__reqsk_free);

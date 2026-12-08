@@ -387,10 +387,11 @@ struct tcp_sock {
 		syn_fastopen:1,	/* SYN includes Fast Open option */
 		syn_fastopen_exp:1,/* SYN includes Fast Open exp. option */
 		syn_fastopen_ch:1, /* Active TFO re-enabling probe */
-		syn_data_acked:1,/* data in SYN is acked by SYN-ACK */
-		syn_fastopen_child:1; /* created TFO passive child socket */
+		syn_data_acked:1;/* data in SYN is acked by SYN-ACK */
 
 	u8	keepalive_probes; /* num of allowed keep alive probes	*/
+	/* ANDROID: KABI: in the 2-byte hole before tcp_tx_delay */
+	ANDROID_KABI_IGNORE(1, u8 syn_fastopen_child); /* created TFO passive child socket */
 	u32	tcp_tx_delay;	/* delay (in usec) added to TX packets */
 
 /* RTT measurement */
@@ -591,7 +592,7 @@ static inline void tcp_move_syn(struct tcp_sock *tp,
 
 static inline void tcp_saved_syn_free(struct tcp_sock *tp)
 {
-	kfree_rcu(tp->saved_syn, rcu);
+	saved_syn_free_rcu(tp->saved_syn);
 	tp->saved_syn = NULL;
 }
 

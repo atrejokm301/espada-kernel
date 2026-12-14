@@ -453,7 +453,7 @@ resubmit_final:
 				goto resubmit_final;
 			} else {
 				if (unlikely(exthdr_cnt++ >= IP6_MAX_EXT_HDRS_CNT)) {
-					SKB_DR_SET(reason, IPV6_TOO_MANY_EXTHDRS);
+					SKB_DR_SET(reason, IPV6_BAD_EXTHDR); /* ANDROID: KABI */
 					goto discard;
 				}
 				goto resubmit;

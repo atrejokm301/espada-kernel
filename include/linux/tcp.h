@@ -309,6 +309,8 @@ struct tcp_sock {
  */
 	struct tcp_options_received rx_opt;
 	__cacheline_group_end(tcp_sock_write_txrx);
+	/* ANDROID: KABI: in the 4-byte hole before tcp_sock_write_rx, hidden */
+	ANDROID_KABI_IGNORE(2, u32 rcv_collapse_credit); /* memory queued since last collapse */
 
 	/* RX read-write hotpath cache lines */
 	__cacheline_group_begin(tcp_sock_write_rx) __aligned(8);
@@ -346,7 +348,6 @@ struct tcp_sock {
 		u32	seq;
 		u64	time;
 	} rcvq_space;
-	u32	rcv_collapse_credit; /* memory queued since last collapse */
 	__cacheline_group_end(tcp_sock_write_rx);
 	/* End of Hot Path */
 

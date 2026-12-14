@@ -271,7 +271,7 @@ struct kernfs_open_file {
 
 	size_t			atomic_write_len;
 	bool			mmapped:1;
-	bool			released;
+	bool			released:1;	/* ANDROID: KABI: stays a bit field */
 	const struct vm_operations_struct *vm_ops;
 
 	ANDROID_KABI_RESERVE(1);

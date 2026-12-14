@@ -105,7 +105,8 @@ struct io_uring_task {
 	struct percpu_counter		inflight;
 
 	/* the tctx is freed after a grace period, see io_put_task() */
-	struct rcu_head			rcu;
+	/* ANDROID: KABI: in the 16-byte hole before the task_work group */
+	ANDROID_KABI_IGNORE(1, struct rcu_head	rcu);
 
 	struct { /* task_work */
 		struct llist_head	task_list;
@@ -315,6 +316,13 @@ struct io_ring_ctx {
 		 * ->uring_cmd() by io_uring_cmd_insert_cancelable()
 		 */
 		struct hlist_head	cancelable_uring_cmd;
+
+		/*
+		 * Protects tctx_list. For cancelation purposes, nests under
+		 * uring_lock.
+		 * ANDROID: KABI: in the 56-byte padding of this group
+		 */
+		ANDROID_KABI_IGNORE(11, struct mutex	tctx_lock);
 	} ____cacheline_aligned_in_smp;
 
 	struct {
@@ -350,6 +358,12 @@ struct io_ring_ctx {
 		struct list_head	timeout_list;
 		struct list_head	ltimeout_list;
 		unsigned		cq_last_tm_flush;
+		/*
+		 * The ctx is freed after a grace period, see
+		 * io_uring_del_tctx_node().
+		 * ANDROID: KABI: in the 20-byte padding of this group
+		 */
+		ANDROID_KABI_IGNORE(12, struct rcu_head	rcu);
 	} ____cacheline_aligned_in_smp;
 
 	spinlock_t		completion_lock;
@@ -415,19 +429,16 @@ struct io_ring_ctx {
 	struct user_struct		*user;
 	struct mm_struct		*mm_account;
 
-	/*
-	 * List of tctx nodes for this ctx, protected by tctx_lock. For
-	 * cancelation purposes, nests under uring_lock.
-	 */
-	struct list_head		tctx_list;
-	struct mutex			tctx_lock;
-
 	/* ctx exit and cancelation */
 	struct llist_head		fallback_llist;
 	struct delayed_work		fallback_work;
 	struct work_struct		exit_work;
-	/* the ctx is freed after a grace period, see io_uring_del_tctx_node() */
-	struct rcu_head			rcu;
+	/*
+	 * List of tctx nodes for this ctx, protected by tctx_lock. For
+	 * cancelation purposes, nests under uring_lock.
+	 * ANDROID: KABI: kept in its 6.12.121 place
+	 */
+	struct list_head		tctx_list;
 	struct completion		ref_comp;
 
 	/* io-wq management, e.g. thread count */

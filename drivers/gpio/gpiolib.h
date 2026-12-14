@@ -60,12 +60,13 @@ struct gpio_device {
 	struct device		dev;
 	struct cdev		chrdev;
 	int			id;
+	/* ANDROID: KABI: in the 4-byte hole after id */
+	ANDROID_KABI_IGNORE(1, spinlock_t	desc_lock);
 	struct device		*mockdev;
 	struct module		*owner;
 	struct gpio_chip __rcu	*chip;
 	struct gpio_desc	*descs;
 	struct srcu_struct	desc_srcu;
-	spinlock_t		desc_lock;
 	unsigned int		base;
 	u16			ngpio;
 	bool			can_sleep;

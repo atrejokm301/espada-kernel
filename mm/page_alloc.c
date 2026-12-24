@@ -234,9 +234,9 @@ static int __init restrict_cma_redirect_setup(char *str)
 }
 __setup("restrict_cma_redirect=", restrict_cma_redirect_setup);
 
-static inline bool cma_redirect_restricted(void)
+static __always_inline bool cma_redirect_restricted(void)
 {
-	return static_key_enabled(&restrict_cma_redirect);
+	return static_branch_likely(&restrict_cma_redirect);
 }
 
 /*
@@ -244,9 +244,9 @@ static inline bool cma_redirect_restricted(void)
  * this returns true. For now, rather than define a new flag, reuse the
  * restrict_cma_redirect flag itself to select this behavior.
  */
-static inline bool cma_has_pcplist(void)
+static __always_inline bool cma_has_pcplist(void)
 {
-	return static_key_enabled(&restrict_cma_redirect);
+	return static_branch_likely(&restrict_cma_redirect);
 }
 
 #ifdef CONFIG_HAVE_MEMORYLESS_NODES

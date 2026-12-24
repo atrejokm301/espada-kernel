@@ -39,4 +39,16 @@ source "drivers/net/wireless/quantenna/Kconfig"
 
 source "drivers/net/wireless/virtual/Kconfig"
 
+config BCMDHD_ROAM_FIX
+	bool "Let bcmdhd send again as soon as a roam has failed"
+	depends on ARM64 && MODULES && KALLSYMS && KPROBES
+	default y
+	help
+	  The prebuilt Wi-Fi driver of the Pixel 11 sends nothing for three
+	  seconds after each failed attempt to change the access point and
+	  keeps one CPU busy in that time. Say Y to end this as soon as the
+	  firmware reports the failure.
+
+	  This does nothing on devices without that driver.
+
 endif # WLAN

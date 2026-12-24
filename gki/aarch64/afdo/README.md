@@ -8,6 +8,11 @@ optimize kernel builds, improving performance for specific architectures and ker
 The AutoFDO profile (kernel.afdo) for vmlinux is collected on kernel version 6.12.93 (
 SHA f82d63769e69a466e16c4895f07a627665651cea, build server ID ab/P138808260) using Pixel 10.
 
+The file in this tree is that profile with its line numbers moved. A profile stores line offsets from
+the start of each function, so when a function changes, the compiler looks up the wrong lines. The
+offsets were recomputed against this tree, the counts are the original ones. When a hot function
+changes again, or when the profile is updated, start over from the original file.
+
 ## Performance improvements
 
 The metrics below reflect the latest benchmark evaluations gathered using the 6.12.93 profile on

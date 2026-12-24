@@ -327,7 +327,7 @@ static inline struct tracepoint *tracepoint_ptr_deref(tracepoint_ptr_t *p)
 	check_trace_callback_type_##name(void (*cb)(data_proto))	\
 	{								\
 	}								\
-	static inline bool						\
+	static __always_inline bool					\
 	trace_##name##_enabled(void)					\
 	{								\
 		return static_key_false(&__tracepoint_##name.key);	\

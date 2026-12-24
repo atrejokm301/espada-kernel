@@ -381,7 +381,7 @@ static inline void sme_smstart_sm(void)
 	asm volatile(__msr_s(SYS_SVCR_SMSTART_SM_EL0, "xzr"));
 }
 
-static inline void sme_smstop_sm(void)
+static __always_inline void sme_smstop_sm(void)
 {
 	asm volatile(__msr_s(SYS_SVCR_SMSTOP_SM_EL0, "xzr"));
 }
@@ -433,14 +433,14 @@ void sme_enable_dvmsync(void);
 void sme_set_active(void);
 void sme_clear_active(void);
 
-static inline void sme_enter_from_user_mode(void)
+static __always_inline void sme_enter_from_user_mode(void)
 {
 	if (alternative_has_cap_unlikely(ARM64_WORKAROUND_4193714) &&
 	    test_thread_flag(TIF_SME))
 		sme_clear_active();
 }
 
-static inline void sme_exit_to_user_mode(void)
+static __always_inline void sme_exit_to_user_mode(void)
 {
 	if (alternative_has_cap_unlikely(ARM64_WORKAROUND_4193714) &&
 	    test_thread_flag(TIF_SME))

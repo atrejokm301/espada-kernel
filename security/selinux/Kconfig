@@ -73,7 +73,7 @@ config SECURITY_SELINUX_AVC_HASH_BITS
 	int "SELinux avc hashtable size"
 	depends on SECURITY_SELINUX
 	range 9 14
-	default 9
+	default 13
 	help
 	  This option sets the number of buckets used in the AVC hash table
 	  to 2^SECURITY_SELINUX_AVC_HASH_BITS. A higher value helps maintain

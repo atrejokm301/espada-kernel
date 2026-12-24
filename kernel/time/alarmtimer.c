@@ -61,7 +61,11 @@ static DEFINE_SPINLOCK(freezer_delta_lock);
 /* rtc timer and device for setting alarm wakeups at suspend */
 static struct rtc_timer		rtctimer;
 static struct rtc_device	*rtcdev;
+static struct device		*alarmtimer_dev;
 static DEFINE_SPINLOCK(rtcdev_lock);
+
+/* Don't suspend if the next alarm expires within this time */
+#define ALARMTIMER_MIN_SLEEP_MS	(2 * MSEC_PER_SEC)
 
 /**
  * alarmtimer_get_rtcdev - Return selected rtcdevice
@@ -108,6 +112,7 @@ static int alarmtimer_rtc_add_device(struct device *dev)
 			goto unlock;
 		}
 
+		alarmtimer_dev = &pdev->dev;
 		rtcdev = rtc;
 		/* hold a reference so it doesn't go away */
 		get_device(dev);
@@ -230,6 +235,44 @@ EXPORT_SYMBOL_GPL(alarm_expires_remaining);
 
 #ifdef CONFIG_RTC_CLASS
 /**
+ * alarmtimer_suspend_check - Check for an alarm that is about to expire
+ *
+ * alarmtimer_suspend() refuses to suspend when the next alarm is too close, but
+ * its turn comes late: by then the file systems are synced, all tasks are frozen
+ * and part of the devices are suspended, and all of that has to be undone.
+ * This does the same check for the start of the suspend sequence.
+ *
+ * Return: 0 if the system may suspend, or -EBUSY if an alarm is about to expire.
+ */
+int alarmtimer_suspend_check(void)
+{
+	ktime_t delta = KTIME_MAX;
+	int i;
+
+	/* Without an rtc device alarmtimer_suspend() doesn't check either */
+	if (!alarmtimer_get_rtcdev())
+		return 0;
+
+	for (i = 0; i < ALARM_NUMTYPE; i++) {
+		struct alarm_base *base = &alarm_bases[i];
+		struct timerqueue_node *next;
+		unsigned long flags;
+
+		spin_lock_irqsave(&base->lock, flags);
+		next = timerqueue_getnext(&base->timerqueue);
+		if (next)
+			delta = min(delta, ktime_sub(next->expires, base->get_ktime()));
+		spin_unlock_irqrestore(&base->lock, flags);
+	}
+
+	if (delta >= ms_to_ktime(ALARMTIMER_MIN_SLEEP_MS))
+		return 0;
+
+	pm_wakeup_event(alarmtimer_dev, ALARMTIMER_MIN_SLEEP_MS);
+	return -EBUSY;
+}
+
+/**
  * alarmtimer_suspend - Suspend time callback
  * @dev: unused
  *
@@ -279,8 +322,8 @@ static int alarmtimer_suspend(struct device *dev)
 	if (min == 0)
 		return 0;
 
-	if (ktime_to_ns(min) < 2 * NSEC_PER_SEC) {
-		pm_wakeup_event(dev, 2 * MSEC_PER_SEC);
+	if (min < ms_to_ktime(ALARMTIMER_MIN_SLEEP_MS)) {
+		pm_wakeup_event(dev, ALARMTIMER_MIN_SLEEP_MS);
 		return -EBUSY;
 	}
 

@@ -10,6 +10,7 @@
 #define pr_fmt(fmt) "PM: " fmt
 
 #include <linux/string.h>
+#include <linux/alarmtimer.h>
 #include <linux/delay.h>
 #include <linux/errno.h>
 #include <linux/init.h>
@@ -605,6 +606,15 @@ static int enter_state(suspend_state_t state)
 	}
 	if (!mutex_trylock(&system_transition_mutex))
 		return -EBUSY;
+
+	error = alarmtimer_suspend_check();
+	if (error) {
+		clear_wakeup_reasons();
+		log_suspend_abort_reason("Next alarm is less than 2 seconds away");
+		dpm_save_failed_dev("alarmtimer");
+		dpm_save_failed_step(SUSPEND_PREPARE);
+		goto Unlock;
+	}
 
 	if (state == PM_SUSPEND_TO_IDLE)
 		s2idle_begin();

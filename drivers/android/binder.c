@@ -139,19 +139,24 @@ static int binder_set_stop_on_user_error(const char *val,
 module_param_call(stop_on_user_error, binder_set_stop_on_user_error,
 	param_get_int, &binder_stop_on_user_error, 0644);
 
-static __printf(2, 3) void binder_debug(int mask, const char *format, ...)
+static __cold __printf(1, 2) void __binder_debug(const char *format, ...)
 {
 	struct va_format vaf;
 	va_list args;
 
-	if (binder_debug_mask & mask) {
-		va_start(args, format);
-		vaf.va = &args;
-		vaf.fmt = format;
-		pr_info_ratelimited("%pV", &vaf);
-		va_end(args);
-	}
+	va_start(args, format);
+	vaf.va = &args;
+	vaf.fmt = format;
+	pr_info_ratelimited("%pV", &vaf);
+	va_end(args);
 }
+
+/* Test the mask before the call, every lock and unlock comes through here */
+#define binder_debug(mask, x...) \
+	do { \
+		if (unlikely(binder_debug_mask & (mask))) \
+			__binder_debug(x); \
+	} while (0)
 
 #define binder_txn_error(x...) \
 	binder_debug(BINDER_DEBUG_FAILED_TRANSACTION, x)

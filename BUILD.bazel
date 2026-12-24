@@ -271,11 +271,7 @@ common_kernel(
     ],
     gki_boot_img_sizes = _GKI_AARCH64_BOOT_IMAGE_SIZES,
     gki_system_dlkm_modules = ":gki_system_dlkm_modules_arm64",
-    kcflags = list(COMMON_KCFLAGS) + [
-        # Not -enable-ml-inliner: its model is made for small code, not for speed
-        "-mllvm",
-        "-regalloc-enable-advisor=release",
-    ],
+    kcflags = COMMON_KCFLAGS,
     kmi_enforced = True,
     kmi_symbol_list = "gki/aarch64/symbols/base",
     kmi_symbol_list_strict_mode = True,

@@ -26,7 +26,7 @@
 DEFINE_PER_CPU(struct irqtime, cpu_irqtime);
 EXPORT_PER_CPU_SYMBOL_GPL(cpu_irqtime);
 
-static int sched_clock_irqtime;
+static int sched_clock_irqtime __read_mostly;
 
 void enable_sched_clock_irqtime(void)
 {

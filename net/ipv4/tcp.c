@@ -5178,7 +5178,8 @@ void __init tcp_init(void)
 					NULL,
 					&tcp_hashinfo.ehash_mask,
 					0,
-					thash_entries ? 0 : 512 * 1024);
+					/* enough for a phone, and dumps walk all of it */
+					thash_entries ? 0 : 16 * 1024);
 	for (i = 0; i <= tcp_hashinfo.ehash_mask; i++)
 		INIT_HLIST_NULLS_HEAD(&tcp_hashinfo.ehash[i].chain, i);
 

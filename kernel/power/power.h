@@ -19,6 +19,8 @@ struct swsusp_info {
 } __aligned(PAGE_SIZE);
 
 #if defined(CONFIG_SUSPEND) || defined(CONFIG_HIBERNATION)
+extern void pm_sleep_fs_sync_start(void);
+extern int pm_sleep_fs_sync_wait(void);
 extern int pm_sleep_fs_sync(void);
 #endif
 

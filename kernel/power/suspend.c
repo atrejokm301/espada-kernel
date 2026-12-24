@@ -356,8 +356,8 @@ static int suspend_test(int level)
  * @state: Target system sleep state.
  *
  * Common code run for every system sleep state that can be entered (except for
- * hibernation).  Run suspend notifiers, allocate the "suspend" console and
- * freeze processes.
+ * hibernation).  Run suspend notifiers, allocate the "suspend" console, wait for
+ * the file system sync started by enter_state() and freeze processes.
  */
 static int suspend_prepare(suspend_state_t state)
 {
@@ -372,6 +372,14 @@ static int suspend_prepare(suspend_state_t state)
 	if (error)
 		goto Restore;
 
+	/* The sync has to be done before anything it may need gets frozen. */
+	error = pm_sleep_fs_sync_wait();
+	if (error)
+		goto Notify;
+
+	if (sync_on_suspend_enabled)
+		trace_suspend_resume(TPS("sync_filesystems"), 0, false);
+
 	trace_suspend_resume(TPS("freeze_processes"), 0, true);
 	error = suspend_freeze_processes();
 	trace_suspend_resume(TPS("freeze_processes"), 0, false);
@@ -380,6 +388,7 @@ static int suspend_prepare(suspend_state_t state)
 
 	log_suspend_abort_reason("One or more tasks refusing to freeze");
 	dpm_save_failed_step(SUSPEND_FREEZE);
+ Notify:
 	pm_notifier_call_chain(PM_POST_SUSPEND);
  Restore:
 	pm_restore_console();
@@ -600,14 +609,13 @@ static int enter_state(suspend_state_t state)
 	if (state == PM_SUSPEND_TO_IDLE)
 		s2idle_begin();
 
+	/*
+	 * Neither the sync nor the suspend notifiers depend on each other, so
+	 * let the sync run while suspend_prepare() calls the notifiers.
+	 */
 	if (sync_on_suspend_enabled) {
 		trace_suspend_resume(TPS("sync_filesystems"), 0, true);
-
-		error = pm_sleep_fs_sync();
-		if (error)
-			goto Unlock;
-
-		trace_suspend_resume(TPS("sync_filesystems"), 0, false);
+		pm_sleep_fs_sync_start();
 	}
 
 	pm_pr_dbg("Preparing system for sleep (%s)\n", mem_sleep_labels[state]);

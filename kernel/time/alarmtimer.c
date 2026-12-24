@@ -67,6 +67,9 @@ static DEFINE_SPINLOCK(rtcdev_lock);
 /* Don't suspend if the next alarm expires within this time */
 #define ALARMTIMER_MIN_SLEEP_MS	(2 * MSEC_PER_SEC)
 
+/* Time for the owner of an alarm to wake up and hold a wakeup source itself */
+#define ALARMTIMER_HANDOVER_MS	100
+
 /**
  * alarmtimer_get_rtcdev - Return selected rtcdevice
  *
@@ -240,7 +243,8 @@ EXPORT_SYMBOL_GPL(alarm_expires_remaining);
  * alarmtimer_suspend() refuses to suspend when the next alarm is too close, but
  * its turn comes late: by then the file systems are synced, all tasks are frozen
  * and part of the devices are suspended, and all of that has to be undone.
- * This does the same check for the start of the suspend sequence.
+ * This does the same check for the start of the suspend sequence, and keeps the
+ * system awake until that alarm has expired.
  *
  * Return: 0 if the system may suspend, or -EBUSY if an alarm is about to expire.
  */
@@ -268,7 +272,9 @@ int alarmtimer_suspend_check(void)
 	if (delta >= ms_to_ktime(ALARMTIMER_MIN_SLEEP_MS))
 		return 0;
 
-	pm_wakeup_event(alarmtimer_dev, ALARMTIMER_MIN_SLEEP_MS);
+	/* The alarm can be overdue already, its owner needs the time even then */
+	delta = max_t(ktime_t, delta, 0);
+	pm_wakeup_event(alarmtimer_dev, ktime_to_ms(delta) + ALARMTIMER_HANDOVER_MS);
 	return -EBUSY;
 }
 

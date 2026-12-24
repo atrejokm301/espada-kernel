@@ -1540,6 +1540,10 @@ void memcg1_commit_charge(struct folio *folio, struct mem_cgroup *memcg)
 {
 	unsigned long flags;
 
+	/* Page events, thresholds and soft limits only exist on cgroup v1 */
+	if (cgroup_subsys_on_dfl(memory_cgrp_subsys))
+		return;
+
 	local_irq_save(flags);
 	memcg1_charge_statistics(memcg, folio_nr_pages(folio));
 	memcg1_check_events(memcg, folio_nid(folio));
@@ -1576,6 +1580,9 @@ void memcg1_uncharge_batch(struct mem_cgroup *memcg, unsigned long pgpgout,
 			   unsigned long nr_memory, int nid)
 {
 	unsigned long flags;
+
+	if (cgroup_subsys_on_dfl(memory_cgrp_subsys))
+		return;
 
 	local_irq_save(flags);
 	__count_memcg_events(memcg, PGPGOUT, pgpgout);

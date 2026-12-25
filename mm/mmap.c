@@ -1529,6 +1529,12 @@ static unsigned long __mmap_region(struct file *file, unsigned long addr,
 			 * ensure the allocation for the store succeeds.
 			 */
 			if (vmg_nomem(&vmg)) {
+				/*
+				 * The failed merge can leave the iterator on
+				 * another range, so point it back at the new
+				 * VMA's range before preallocating.
+				 */
+				vma_iter_config(&vmi, addr, end);
 				mas_preallocate(&vmi.mas, vma,
 						GFP_KERNEL|__GFP_NOFAIL);
 			}
@@ -1611,8 +1617,12 @@ unacct_error:
 		vm_unacct_memory(charged);
 
 abort_munmap:
+	if (vms.clear_ptes)
+		userfaultfd_unmap_abort(uf);
 	vms_abort_munmap_vmas(&vms, &mas_detach);
+	return error;
 gather_failed:
+	userfaultfd_unmap_abort(uf);
 	return error;
 }
 

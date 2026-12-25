@@ -309,6 +309,8 @@ struct tcp_sock {
  */
 	struct tcp_options_received rx_opt;
 	__cacheline_group_end(tcp_sock_write_txrx);
+	/* ANDROID: KABI: in the 4-byte hole before tcp_sock_write_rx, hidden */
+	ANDROID_KABI_IGNORE(2, u32 rcv_collapse_credit); /* memory queued since last collapse */
 
 	/* RX read-write hotpath cache lines */
 	__cacheline_group_begin(tcp_sock_write_rx) __aligned(8);
@@ -390,6 +392,8 @@ struct tcp_sock {
 		syn_data_acked:1;/* data in SYN is acked by SYN-ACK */
 
 	u8	keepalive_probes; /* num of allowed keep alive probes	*/
+	/* ANDROID: KABI: in the 2-byte hole before tcp_tx_delay */
+	ANDROID_KABI_IGNORE(1, u8 syn_fastopen_child); /* created TFO passive child socket */
 	u32	tcp_tx_delay;	/* delay (in usec) added to TX packets */
 
 /* RTT measurement */
@@ -481,6 +485,9 @@ struct tcp_sock {
 			   */
 #if IS_ENABLED(CONFIG_MPTCP)
 	bool	is_mptcp;
+#endif
+#if IS_ENABLED(CONFIG_AF_KCM)
+	bool	kcm_attached;
 #endif
 #if IS_ENABLED(CONFIG_SMC)
 	bool	syn_smc;	/* SYN includes SMC */
@@ -584,13 +591,13 @@ static inline void fastopen_queue_tune(struct sock *sk, int backlog)
 static inline void tcp_move_syn(struct tcp_sock *tp,
 				struct request_sock *req)
 {
-	tp->saved_syn = req->saved_syn;
-	req->saved_syn = NULL;
+	tp->saved_syn = unrcu_pointer(req->saved_syn);
+	RCU_INIT_POINTER(req->saved_syn, NULL);
 }
 
 static inline void tcp_saved_syn_free(struct tcp_sock *tp)
 {
-	kfree(tp->saved_syn);
+	saved_syn_free_rcu(tp->saved_syn);
 	tp->saved_syn = NULL;
 }
 
@@ -628,6 +635,7 @@ void tcp_sock_set_nodelay(struct sock *sk);
 void tcp_sock_set_quickack(struct sock *sk, int val);
 int tcp_sock_set_syncnt(struct sock *sk, int val);
 int tcp_sock_set_user_timeout(struct sock *sk, int val);
+int tcp_sock_set_maxseg(struct sock *sk, int val);
 
 static inline bool dst_tcp_usec_ts(const struct dst_entry *dst)
 {

@@ -1547,14 +1547,23 @@ EXPORT_SYMBOL_GPL(__hrtimer_get_remaining);
 u64 hrtimer_get_next_event(void)
 {
 	struct hrtimer_cpu_base *cpu_base = this_cpu_ptr(&hrtimer_bases);
-	u64 expires = KTIME_MAX;
 	unsigned long flags;
+	u64 expires;
+
+	/*
+	 * When HRES is active cmp_next_hrtimer_event() expects KTIME_MAX.
+	 *
+	 * cpu_base->hres_active is written only by the local CPU in
+	 * hrtimer_switch_to_hres() from hard interrupt context and in
+	 * hrtimers_cpu_starting() during CPU bring-up, and all callers reach
+	 * this with interrupts disabled on the same CPU, so an unlocked read is
+	 * stable without holding the lock.
+	 */
+	if (hrtimer_hres_active(cpu_base))
+		return KTIME_MAX;
 
 	raw_spin_lock_irqsave(&cpu_base->lock, flags);
-
-	if (!hrtimer_hres_active(cpu_base))
-		expires = __hrtimer_get_next_event(cpu_base, HRTIMER_ACTIVE_ALL);
-
+	expires = __hrtimer_get_next_event(cpu_base, HRTIMER_ACTIVE_ALL);
 	raw_spin_unlock_irqrestore(&cpu_base->lock, flags);
 
 	return expires;

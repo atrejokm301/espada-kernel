@@ -180,7 +180,14 @@ static __always_inline void exit_to_user_mode_prepare(struct pt_regs *regs)
 	local_irq_disable();
 
 	flags = read_thread_flags();
-	trace_android_vh_restore_curr_resched(&flags, &thread_lazy_resched_flag);
+	if (trace_android_vh_restore_curr_resched_enabled()) {
+		unsigned long hook_flags = flags;
+		int hook_lazy = 0;
+
+		trace_android_vh_restore_curr_resched(&hook_flags, &hook_lazy);
+		flags = hook_flags;
+		thread_lazy_resched_flag = hook_lazy;
+	}
 	if (unlikely(flags & _TIF_WORK_MASK) || thread_lazy_resched_flag)
 		do_notify_resume(regs, flags);
 
@@ -360,7 +367,7 @@ asmlinkage void noinstr el##_##regsize##_##vector##_handler(struct pt_regs *regs
 #ifdef CONFIG_ARM64_ERRATUM_1463225
 static DEFINE_PER_CPU(int, __in_cortex_a76_erratum_1463225_wa);
 
-static void cortex_a76_erratum_1463225_svc_handler(void)
+static __always_inline void cortex_a76_erratum_1463225_svc_handler(void)
 {
 	u32 reg, val;
 
@@ -400,18 +407,26 @@ cortex_a76_erratum_1463225_debug_handler(struct pt_regs *regs)
 	return true;
 }
 #else /* CONFIG_ARM64_ERRATUM_1463225 */
-static void cortex_a76_erratum_1463225_svc_handler(void) { }
+static __always_inline void cortex_a76_erratum_1463225_svc_handler(void) { }
 static bool cortex_a76_erratum_1463225_debug_handler(struct pt_regs *regs)
 {
 	return false;
 }
 #endif /* CONFIG_ARM64_ERRATUM_1463225 */
 
+static void fpsimd_flush_live_sve(void)
+{
+	unsigned int sve_vq_minus_one;
+
+	sve_vq_minus_one = sve_vq_from_vl(task_get_sve_vl(current)) - 1;
+	sve_flush_live(true, sve_vq_minus_one);
+}
+
 /*
  * As per the ABI exit SME streaming mode and clear the SVE state not
  * shared with FPSIMD on syscall entry.
  */
-static inline void fpsimd_syscall_enter(void)
+static __always_inline void fpsimd_syscall_enter(void)
 {
 	/* Ensure PSTATE.SM is clear, but leave PSTATE.ZA as-is. */
 	if (system_supports_sme())
@@ -424,12 +439,8 @@ static inline void fpsimd_syscall_enter(void)
 	if (!system_supports_sve())
 		return;
 
-	if (test_thread_flag(TIF_SVE)) {
-		unsigned int sve_vq_minus_one;
-
-		sve_vq_minus_one = sve_vq_from_vl(task_get_sve_vl(current)) - 1;
-		sve_flush_live(true, sve_vq_minus_one);
-	}
+	if (test_thread_flag(TIF_SVE))
+		fpsimd_flush_live_sve();
 
 	/*
 	 * Any live non-FPSIMD SVE state has been zeroed. Allow

@@ -116,7 +116,7 @@ enum {
 	BINDER_DEBUG_PRIORITY_CAP           = 1U << 13,
 	BINDER_DEBUG_SPINLOCKS              = 1U << 14,
 };
-static uint32_t binder_debug_mask = BINDER_DEBUG_USER_ERROR |
+static uint32_t binder_debug_mask __read_mostly = BINDER_DEBUG_USER_ERROR |
 	BINDER_DEBUG_FAILED_TRANSACTION | BINDER_DEBUG_DEAD_TRANSACTION;
 module_param_named(debug_mask, binder_debug_mask, uint, 0644);
 
@@ -124,7 +124,7 @@ char *binder_devices_param = CONFIG_ANDROID_BINDER_DEVICES;
 module_param_named(devices, binder_devices_param, charp, 0444);
 
 static DECLARE_WAIT_QUEUE_HEAD(binder_user_error_wait);
-static int binder_stop_on_user_error;
+static int binder_stop_on_user_error __read_mostly;
 
 static int binder_set_stop_on_user_error(const char *val,
 					 const struct kernel_param *kp)
@@ -139,19 +139,24 @@ static int binder_set_stop_on_user_error(const char *val,
 module_param_call(stop_on_user_error, binder_set_stop_on_user_error,
 	param_get_int, &binder_stop_on_user_error, 0644);
 
-static __printf(2, 3) void binder_debug(int mask, const char *format, ...)
+static __cold __printf(1, 2) void __binder_debug(const char *format, ...)
 {
 	struct va_format vaf;
 	va_list args;
 
-	if (binder_debug_mask & mask) {
-		va_start(args, format);
-		vaf.va = &args;
-		vaf.fmt = format;
-		pr_info_ratelimited("%pV", &vaf);
-		va_end(args);
-	}
+	va_start(args, format);
+	vaf.va = &args;
+	vaf.fmt = format;
+	pr_info_ratelimited("%pV", &vaf);
+	va_end(args);
 }
+
+/* Test the mask before the call, every lock and unlock comes through here */
+#define binder_debug(mask, x...) \
+	do { \
+		if (unlikely(binder_debug_mask & (mask))) \
+			__binder_debug(x); \
+	} while (0)
 
 #define binder_txn_error(x...) \
 	binder_debug(BINDER_DEBUG_FAILED_TRANSACTION, x)
@@ -191,16 +196,17 @@ static __printf(1, 2) void binder_user_error(const char *format, ...)
 #define to_binder_fd_array_object(hdr) \
 	container_of(hdr, struct binder_fd_array_object, hdr)
 
-static struct binder_stats binder_stats;
+/* One set per CPU, binder_stats_sum() adds them up for debugfs */
+static DEFINE_PER_CPU(struct binder_stats, binder_stats);
 
 static inline void binder_stats_deleted(enum binder_stat_types type)
 {
-	atomic_inc(&binder_stats.obj_deleted[type]);
+	this_cpu_inc(binder_stats.obj_deleted[type].counter);
 }
 
 static inline void binder_stats_created(enum binder_stat_types type)
 {
-	atomic_inc(&binder_stats.obj_created[type]);
+	this_cpu_inc(binder_stats.obj_created[type].counter);
 }
 
 struct binder_transaction_log_entry {
@@ -4389,7 +4395,7 @@ static int binder_thread_write(struct binder_proc *proc,
 		ptr += sizeof(uint32_t);
 		trace_binder_command(cmd);
 		if (_IOC_NR(cmd) < ARRAY_SIZE(binder_stats.bc)) {
-			atomic_inc(&binder_stats.bc[_IOC_NR(cmd)]);
+			this_cpu_inc(binder_stats.bc[_IOC_NR(cmd)].counter);
 			atomic_inc(&proc->stats.bc[_IOC_NR(cmd)]);
 			atomic_inc(&thread->stats.bc[_IOC_NR(cmd)]);
 		}
@@ -4862,7 +4868,7 @@ static void binder_stat_br(struct binder_proc *proc,
 {
 	trace_binder_return(cmd);
 	if (_IOC_NR(cmd) < ARRAY_SIZE(binder_stats.br)) {
-		atomic_inc(&binder_stats.br[_IOC_NR(cmd)]);
+		this_cpu_inc(binder_stats.br[_IOC_NR(cmd)].counter);
 		atomic_inc(&proc->stats.br[_IOC_NR(cmd)]);
 		atomic_inc(&thread->stats.br[_IOC_NR(cmd)]);
 	}
@@ -7220,13 +7226,30 @@ static int state_hashed_show(struct seq_file *m, void *unused)
 	return 0;
 }
 
+static void binder_stats_sum(struct binder_stats *sum)
+{
+	atomic_t *to = (atomic_t *)sum;
+	int cpu, i;
+
+	memset(sum, 0, sizeof(*sum));
+	for_each_possible_cpu(cpu) {
+		const atomic_t *from;
+
+		from = (const atomic_t *)per_cpu_ptr(&binder_stats, cpu);
+		for (i = 0; i < sizeof(*sum) / sizeof(*to); i++)
+			to[i].counter += atomic_read(&from[i]);
+	}
+}
+
 static int stats_show(struct seq_file *m, void *unused)
 {
+	struct binder_stats sum;
 	struct binder_proc *proc;
 
 	seq_puts(m, "binder stats:\n");
 
-	print_binder_stats(m, "", &binder_stats);
+	binder_stats_sum(&sum);
+	print_binder_stats(m, "", &sum);
 
 	mutex_lock(&binder_procs_lock);
 	hlist_for_each_entry(proc, &binder_procs, proc_node)

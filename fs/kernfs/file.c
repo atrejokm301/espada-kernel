@@ -80,6 +80,12 @@ static struct kernfs_open_file *kernfs_get_active_of(struct kernfs_open_file *of
 	if (!kernfs_get_active(of->kn))
 		return NULL;
 
+	/* @of may have been drained in between: recheck. */
+	if (unlikely(of->released)) {
+		kernfs_put_active(of->kn);
+		return NULL;
+	}
+
 	return of;
 }
 

@@ -100,7 +100,7 @@ static int cpu_psci_cpu_kill(unsigned int cpu)
 			return 0;
 		}
 
-		usleep_range(100, 1000);
+		usleep_range(50, 100);
 	} while (time_before(jiffies, end));
 
 	pr_warn("CPU%d may not have shut down cleanly (AFFINITY_INFO reports %d)\n",

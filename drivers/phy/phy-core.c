@@ -1047,6 +1047,8 @@ struct phy *phy_create(struct device *dev, struct device_node *node,
 	phy->dev.of_node = node ?: dev->of_node;
 	phy->id = id;
 	phy->ops = ops;
+	/* no callbacks of its own, must not hold up the users of the PHY */
+	device_enable_async_suspend(&phy->dev);
 
 	ret = dev_set_name(&phy->dev, "phy-%s.%d", dev_name(dev), id);
 	if (ret)

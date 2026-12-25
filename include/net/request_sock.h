@@ -50,6 +50,18 @@ struct saved_syn {
 	u8 data[];
 };
 
+/* ANDROID: KABI: keep rcu_head in front of saved_syn (flexible array). */
+struct saved_syn_rcu {
+	struct rcu_head rcu;
+	struct saved_syn syn;
+};
+
+static inline void saved_syn_free_rcu(struct saved_syn *syn)
+{
+	if (syn)
+		kfree_rcu(container_of(syn, struct saved_syn_rcu, syn), rcu);
+}
+
 /* struct request_sock - mini sock to represent a connection request
  */
 struct request_sock {
@@ -73,7 +85,7 @@ struct request_sock {
 	struct timer_list		rsk_timer;
 	const struct request_sock_ops	*rsk_ops;
 	struct sock			*sk;
-	struct saved_syn		*saved_syn;
+	struct saved_syn __rcu		*saved_syn;
 	u32				secid;
 	u32				peer_secid;
 	u32				timeout;
@@ -128,14 +140,7 @@ static inline struct sock *skb_steal_sock(struct sk_buff *skb,
 	return sk;
 }
 
-static inline void __reqsk_free(struct request_sock *req)
-{
-	req->rsk_ops->destructor(req);
-	if (req->rsk_listener)
-		sock_put(req->rsk_listener);
-	kfree(req->saved_syn);
-	kmem_cache_free(req->rsk_ops->slab, req);
-}
+void __reqsk_free(struct request_sock *req);
 
 static inline void reqsk_free(struct request_sock *req)
 {
@@ -200,8 +205,6 @@ struct request_sock_queue {
 					     * if TFO is enabled.
 					     */
 };
-
-void reqsk_queue_alloc(struct request_sock_queue *queue);
 
 void reqsk_fastopen_remove(struct sock *sk, struct request_sock *req,
 			   bool reset);

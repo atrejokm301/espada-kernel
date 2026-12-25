@@ -270,6 +270,10 @@ static int percpu_counter_cpu_dead(unsigned int cpu)
 
 	compute_batch_value(cpu);
 
+	/* The CPU is back in a moment and its part of the count with it. */
+	if (cpuhp_tasks_frozen)
+		return 0;
+
 	spin_lock_irq(&percpu_counters_lock);
 	list_for_each_entry(fbc, &percpu_counters, list) {
 		s32 *pcount;

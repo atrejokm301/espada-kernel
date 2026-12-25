@@ -2016,6 +2016,7 @@ out_map:
 	return 0;
 }
 
+#ifdef CONFIG_ADVISE_SYSCALLS
 /*
  * Return true if we do MADV_FREE successfully on entire pmd page.
  * Otherwise, return false.
@@ -2047,20 +2048,12 @@ bool madvise_free_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 
 	folio = pmd_folio(orig_pmd);
 	/*
-	 * If other processes are mapping this folio, we couldn't discard
-	 * the folio unless they all do MADV_FREE so let's skip the folio.
-	 */
-	if (folio_likely_mapped_shared(folio))
-		goto out;
-
-	if (!folio_trylock(folio))
-		goto out;
-
-	/*
 	 * If user want to discard part-pages of THP, split it so MADV_FREE
 	 * will deactivate only them.
 	 */
 	if (next - addr != HPAGE_PMD_SIZE) {
+		if (folio_likely_mapped_shared(folio) || !folio_trylock(folio))
+			goto out;
 		folio_get(folio);
 		spin_unlock(ptl);
 		split_folio(folio);
@@ -2069,9 +2062,8 @@ bool madvise_free_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 		goto out_unlocked;
 	}
 
-	if (folio_test_dirty(folio))
-		folio_clear_dirty(folio);
-	folio_unlock(folio);
+	if (!madvise_free_try_prepare_folio(folio, 1))
+		goto out;
 
 	if (pmd_young(orig_pmd) || pmd_dirty(orig_pmd)) {
 		pmdp_invalidate(vma, addr, pmd);
@@ -2089,6 +2081,7 @@ out:
 out_unlocked:
 	return ret;
 }
+#endif /* CONFIG_ADVISE_SYSCALLS */
 
 static inline void zap_deposited_table(struct mm_struct *mm, pmd_t *pmd)
 {
@@ -2104,6 +2097,7 @@ int zap_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 {
 	pmd_t orig_pmd;
 	spinlock_t *ptl;
+	bool flush_early;
 
 	tlb_change_page_size(tlb, HPAGE_PMD_SIZE);
 
@@ -2120,9 +2114,18 @@ int zap_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 						tlb->fullmm);
 	arch_check_zapped_pmd(vma, orig_pmd);
 	tlb_remove_pmd_tlb_entry(tlb, pmd, addr);
+	/*
+	 * Flush under the PMD lock if stale TLB entries could still be
+	 * used to write to a file mapping that supports writeback.
+	 */
+	flush_early = tlb_can_delay_rmap() && !tlb->fullmm && vma->vm_file &&
+		      pmd_present(orig_pmd) && pmd_dirty(orig_pmd) &&
+		      mapping_can_writeback(vma->vm_file->f_mapping);
 	if (vma_is_special_huge(vma)) {
 		if (arch_needs_pgtable_deposit())
 			zap_deposited_table(tlb->mm, pmd);
+		if (flush_early && vma_is_fsdax(vma))
+			tlb_flush_mmu_tlbonly(tlb);
 		spin_unlock(ptl);
 	} else if (is_huge_zero_pmd(orig_pmd)) {
 		zap_deposited_table(tlb->mm, pmd);
@@ -2130,6 +2133,7 @@ int zap_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 	} else {
 		struct folio *folio = NULL;
 		int flush_needed = 1;
+		bool force_flush = false;
 
 		if (pmd_present(orig_pmd)) {
 			struct page *page = pmd_page(orig_pmd);
@@ -2147,6 +2151,7 @@ int zap_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 			WARN_ONCE(1, "Non present huge pmd without pmd migration enabled!");
 
 		if (folio_test_anon(folio)) {
+			flush_early = false;
 			zap_deposited_table(tlb->mm, pmd);
 			add_mm_counter(tlb->mm, MM_ANONPAGES, -HPAGE_PMD_NR);
 		} else {
@@ -2164,12 +2169,19 @@ int zap_huge_pmd(struct mmu_gather *tlb, struct vm_area_struct *vma,
 		 * transferring young+dirty to the folio.
 		 */
 		if (flush_needed) {
+			if (flush_early) {
+				force_flush = __tlb_remove_page_size(tlb, &folio->page,
+								     false, HPAGE_PMD_SIZE);
+				tlb_flush_mmu_tlbonly(tlb);
+			}
 			folio_remove_rmap_pmd(folio, &folio->page, vma);
 			WARN_ON_ONCE(folio_mapcount(folio) < 0);
 		}
 
 		spin_unlock(ptl);
-		if (flush_needed)
+		if (force_flush)
+			tlb_flush_mmu(tlb);
+		else if (flush_needed && !flush_early)
 			tlb_remove_page_size(tlb, &folio->page, HPAGE_PMD_SIZE);
 	}
 	return 1;
@@ -3214,6 +3226,7 @@ static void __split_huge_page_tail(struct folio *folio, int tail,
 	 * Don't pass it around before clear_compound_head().
 	 */
 	struct folio *new_folio = (struct folio *)page_tail;
+	unsigned long new_flags;
 
 	VM_BUG_ON_PAGE(atomic_read(&page_tail->_mapcount) != -1, page_tail);
 
@@ -3230,8 +3243,15 @@ static void __split_huge_page_tail(struct folio *folio, int tail,
 	 * unreferenced sub-pages of an anonymous THP: we can simply drop
 	 * PG_anon_exclusive (-> PG_mappedtodisk) for these here.
 	 */
-	page_tail->flags &= ~PAGE_FLAGS_CHECK_AT_PREP;
-	page_tail->flags |= (head->flags &
+	new_flags = page_tail->flags & ~PAGE_FLAGS_CHECK_AT_PREP;
+	/*
+	 * data_race() is used because folio->flags is only read here,
+	 * but a reference-less writer can still write to it, e.g.,
+	 * PG_waiters update from migration_entry_wait().
+	 * The flag is not transferred to new_flags as it is
+	 * folio specific, so it is not lost.
+	 */
+	new_flags |= data_race(head->flags) &
 			((1L << PG_referenced) |
 			 (1L << PG_swapbacked) |
 			 (1L << PG_swapcache) |
@@ -3248,7 +3268,19 @@ static void __split_huge_page_tail(struct folio *folio, int tail,
 			 (1L << PG_arch_3) |
 #endif
 			 (1L << PG_dirty) |
-			 LRU_GEN_MASK | LRU_REFS_MASK));
+			 LRU_GEN_MASK | LRU_REFS_MASK);
+
+	/*
+	 * Set PG_head before smp_wmb() and clear_compound_head().
+	 * After clear_compound_head() marks page_tail as a folio of its
+	 * own, page_tail->flags must not be modified by plain RMWs.
+	 * A plain RMW can cause a loss of atomic PG_* updates from
+	 * a reference-less writer, e.g., setting PG_waiters via
+	 * migration_entry_wait().
+	 */
+	if (new_order)
+		new_flags |= 1L << PG_head;
+	WRITE_ONCE(page_tail->flags, new_flags);
 
 	/* ->mapping in first and second tail page is replaced by other uses */
 	VM_BUG_ON_PAGE(tail > 2 && page_tail->mapping != TAIL_MAPPING,
@@ -3278,7 +3310,11 @@ static void __split_huge_page_tail(struct folio *folio, int tail,
 	 */
 	clear_compound_head(page_tail);
 	if (new_order) {
-		prep_compound_page(page_tail, new_order);
+		/*
+		 * PG_head is set above, so only set up the remaining
+		 * metadata on head page and tail pages.
+		 */
+		__prep_compound_page(page_tail, new_order);
 		folio_set_large_rmappable(new_folio);
 	}
 
@@ -3509,6 +3545,7 @@ int split_huge_page_to_list_to_order(struct page *page, struct list_head *list,
 	struct address_space *mapping = NULL;
 	struct anon_vma *anon_vma = NULL;
 	int order = folio_order(folio);
+	unsigned int nofs_flags;
 	int extra_pins, ret;
 	pgoff_t end;
 	bool is_hzp;
@@ -3569,6 +3606,14 @@ int split_huge_page_to_list_to_order(struct page *page, struct list_head *list,
 
 	if (folio_test_writeback(folio))
 		return -EBUSY;
+
+	/*
+	 * We might allocate memory while holding the folio lock. Direct
+	 * reclaim or compaction could try evicting the inode, isolating and
+	 * locking our folio, or wait for writeback on cgroup v1, to then
+	 * deadlock on folio locks.
+	 */
+	nofs_flags = memalloc_nofs_save();
 
 	/*
 	 * switch to folio's memcg as xarray node allocation can happen and
@@ -3740,6 +3785,7 @@ out:
 	if (order == HPAGE_PMD_ORDER)
 		count_vm_event(!ret ? THP_SPLIT_PAGE : THP_SPLIT_PAGE_FAILED);
 	count_mthp_stat(order, !ret ? MTHP_STAT_SPLIT : MTHP_STAT_SPLIT_FAILED);
+	memalloc_nofs_restore(nofs_flags);
 	return ret;
 }
 
@@ -4382,6 +4428,16 @@ void remove_migration_pmd(struct page_vma_mapped_walk *pvmw, struct page *new)
 
 	if (!(pvmw->pmd && !pvmw->pte))
 		return;
+
+	if (!folio_test_anon(folio) && unlikely(folio_ref_count_over_limit(folio))) {
+		/* Leave the file mapping absent so it can be faulted in. */
+		pmd_clear(pvmw->pmd);
+		if (arch_needs_pgtable_deposit())
+			zap_deposited_table(mm, pvmw->pmd);
+		update_hiwater_rss(mm);
+		add_mm_counter(mm, mm_counter_file(folio), -HPAGE_PMD_NR);
+		return;
+	}
 
 	entry = pmd_to_swp_entry(*pvmw->pmd);
 	folio_get(folio);

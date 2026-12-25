@@ -959,13 +959,16 @@ out_fallback:
 static int fuse_ref_page(struct fuse_copy_state *cs, struct page *page,
 			 unsigned offset, unsigned count)
 {
+	struct folio *folio = page_folio(page);
 	struct pipe_buffer *buf;
 	int err;
 
 	if (cs->nr_segs >= cs->pipe->max_usage)
 		return -EIO;
 
-	get_page(page);
+	if (!folio_get_checked(folio))
+		return -EFAULT;
+
 	err = unlock_request(cs->req);
 	if (err) {
 		put_page(page);
@@ -2114,7 +2117,7 @@ static ssize_t fuse_dev_do_write(struct fuse_dev *fud,
 		}
 	}
 
-	if (!err && (req->in.h.opcode == FUSE_LOOKUP ||
+	if (!err && !oh.error && (req->in.h.opcode == FUSE_LOOKUP ||
 		     req->in.h.opcode == (FUSE_LOOKUP | FUSE_POSTFILTER)) &&
 		req->args->out_args[1].size == sizeof(struct fuse_entry_bpf_out)) {
 		struct fuse_entry_bpf_out *febo = (struct fuse_entry_bpf_out *)

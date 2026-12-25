@@ -104,12 +104,11 @@ static void pm_fs_sync_work_fn(struct work_struct *work)
 static DECLARE_WORK(pm_fs_sync_work, pm_fs_sync_work_fn);
 
 /**
- * pm_sleep_fs_sync() - Sync file systems in an interruptible way
+ * pm_sleep_fs_sync_start() - Start to sync file systems in the background
  *
- * Return: 0 on successful file system sync, or -EBUSY if the file system sync
- * was aborted.
+ * pm_sleep_fs_sync_wait() needs to be called before the tasks are frozen.
  */
-int pm_sleep_fs_sync(void)
+void pm_sleep_fs_sync_start(void)
 {
 	pm_wakeup_clear(0);
 
@@ -123,7 +122,16 @@ int pm_sleep_fs_sync(void)
 		atomic_inc(&pm_fs_sync_count);
 		queue_work(pm_fs_sync_wq, &pm_fs_sync_work);
 	}
+}
 
+/**
+ * pm_sleep_fs_sync_wait() - Wait for the file system sync to complete
+ *
+ * Return: 0 on successful file system sync, or -EBUSY if a wakeup event came in
+ * before the file system sync was done.
+ */
+int pm_sleep_fs_sync_wait(void)
+{
 	while (!pm_fs_sync_completed()) {
 		if (pm_wakeup_pending())
 			return -EBUSY;
@@ -133,6 +141,19 @@ int pm_sleep_fs_sync(void)
 	}
 
 	return 0;
+}
+
+/**
+ * pm_sleep_fs_sync() - Sync file systems in an interruptible way
+ *
+ * Return: 0 on successful file system sync, or -EBUSY if the file system sync
+ * was aborted.
+ */
+int pm_sleep_fs_sync(void)
+{
+	pm_sleep_fs_sync_start();
+
+	return pm_sleep_fs_sync_wait();
 }
 #endif /* CONFIG_SUSPEND || CONFIG_HIBERNATION */
 

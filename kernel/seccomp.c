@@ -1256,6 +1256,20 @@ static int __seccomp_filter(int this_syscall, const struct seccomp_data *sd,
 	smp_rmb();
 
 	if (!sd) {
+		const struct seccomp_filter *f = READ_ONCE(current->seccomp.filter);
+		const struct seccomp_data nr_arch = {
+			.nr = this_syscall,
+			.arch = syscall_get_arch(current),
+		};
+
+		/*
+		 * The cache of always allowed syscalls only depends on the
+		 * number and the architecture. Look there first, copying the
+		 * arguments is only needed when a filter really has to run.
+		 */
+		if (likely(f) && seccomp_cache_check_allow(f, &nr_arch))
+			return 0;
+
 		populate_seccomp_data(&sd_local);
 		sd = &sd_local;
 	}

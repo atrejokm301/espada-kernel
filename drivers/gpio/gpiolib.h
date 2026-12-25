@@ -33,6 +33,7 @@
  * data for this device
  * @descs: array of ngpio descriptors.
  * @desc_srcu: ensures consistent state of GPIO descriptors exposed to users
+ * @desc_lock: synchronizes the updates to descriptor labels
  * @ngpio: the number of GPIO lines on this GPIO device, equal to the size
  * of the @descs array.
  * @can_sleep: indicate whether the GPIO chip driver's callbacks can sleep
@@ -59,6 +60,8 @@ struct gpio_device {
 	struct device		dev;
 	struct cdev		chrdev;
 	int			id;
+	/* ANDROID: KABI: in the 4-byte hole after id */
+	ANDROID_KABI_IGNORE(1, spinlock_t	desc_lock);
 	struct device		*mockdev;
 	struct module		*owner;
 	struct gpio_chip __rcu	*chip;
